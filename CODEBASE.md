@@ -138,7 +138,7 @@ Setup › Health Protocols. Named, reusable schedule sets (`health_protocols` + 
 Inventory › Tools & Equipment (replaces the old Setup › Tools page — equipment is added and edited here). Equipment rows in `tools` (name, category, quantity, condition, purchase date, total purchase cost, notes; no location, by design) with a per-item repair / maintenance log (`tool_repairs`, cascade-deleted). Metric cards: item count, total invested (purchase cost of active items), total spent on repairs. The page's second section (`#fsup-content`) is the Consumables ledger from `health_meds.js`. Key globals: `eqTools`, `eqRepairs`, `eqEditId`, `eqExpanded`. Key functions: `loadEquipmentPage()`, `renderEquipment()`, `submitEquip()`, `addEquipRepair()`.
 
 ### `setup_workers.js`
-Workers registry (permanent / part-time / day labour) with daily rates. Inline edit, active filtering. Key global: `workersData`. Key functions: `loadWorkersPage()`, `renderWorkersTable()`. Reads/writes: `workers`.
+Workers registry (permanent / part-time / day labour). No pay here — rates live in the ledger (`workers.daily_rate_pkr` dropped 2026-12-01). Adding, renaming, retiring or reactivating a worker is mirrored to the linked `ledger.people` row by a database trigger, and vice versa (see `LEDGER.md`). Inline edit, active filtering. Key global: `workersData`. Key functions: `loadWorkersPage()`, `renderWorkersTable()`. Reads/writes: `workers`.
 
 ### `setup_tools.js`
 Farm tools/equipment registry with condition tracking (new / good / fair / needs repair / retired). Inline edit. Key global: `toolData`. Key function: `loadToolsPage()`. Reads/writes: `tools`.

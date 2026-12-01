@@ -1,5 +1,9 @@
 // ============================================================
-// setup_workers.js v17 — Workers page
+// setup_workers.js — Workers page
+// Who does farm work. Pay is NOT kept here: salaries and day rates live
+// in the private ledger (ledger.people). Adding, renaming, retiring or
+// reactivating a worker here updates the linked ledger person
+// automatically (database trigger), and the reverse also happens.
 // ============================================================
 
 // WORKERS
@@ -11,7 +15,7 @@ async function loadWorkersPage() {
   if (tbl) tbl.innerHTML = '<div class="loading">Loading…</div>';
   try {
     workersData = await sbGet('workers',
-      'select=id,name,worker_type,daily_rate_pkr,active,notes&order=name');
+      'select=id,name,worker_type,active,notes&order=name');
     var activeCount = workersData.filter(function(w) { return w.active; }).length;
     document.getElementById('workers-count').textContent =
       workersData.length + ' worker' + (workersData.length !== 1 ? 's' : '') +
@@ -31,7 +35,6 @@ function renderWorkersTable() {
   var html = '<div style="overflow-x:auto"><table><thead><tr>' +
     '<th style="min-width:180px">Name</th>' +
     '<th>Type</th>' +
-    '<th style="min-width:120px">Daily rate (PKR)</th>' +
     '<th>Active</th>' +
     '<th style="min-width:220px">Notes</th>' +
     '<th></th>' +
@@ -46,9 +49,6 @@ function renderWorkersTable() {
       ['permanent','part_time','day_labor'].map(function(v) {
         return '<option value="' + v + '"' + (w.worker_type === v ? ' selected' : '') + '>' + WTYPE_LABELS[v] + '</option>';
       }).join('') + '</select></td>';
-    html += '<td><input type="number" value="' + (w.daily_rate_pkr != null ? w.daily_rate_pkr : '') +
-      '" style="width:100%" min="0" step="50" placeholder="—"' +
-      ' onchange="patchWorker(' + w.id + ',\'daily_rate_pkr\',this.value===\'\'?null:parseFloat(this.value))"></td>';
     html += '<td style="text-align:center"><input type="checkbox" ' + (w.active ? 'checked' : '') +
       ' onchange="patchWorker(' + w.id + ',\'active\',this.checked)"></td>';
     html += '<td><input type="text" value="' + esc(w.notes) +
@@ -66,7 +66,8 @@ function renderWorkersTable() {
 function buildWorkerAddRow() {
   return '<div style="padding:18px 22px;border-top:1px solid var(--border);background:var(--bg)">' +
     '<div style="font-size:12px;font-weight:500;color:var(--muted);margin-bottom:12px;text-transform:uppercase;letter-spacing:0.05em">Add worker</div>' +
-    '<div style="display:grid;grid-template-columns:2fr 1fr 1fr 2fr;gap:10px;margin-bottom:12px">' +
+    '<div style="font-size:12px;color:var(--muted);margin-bottom:12px">Pay is recorded in the ledger, not here. A worker added here is added to the ledger too.</div>' +
+    '<div style="display:grid;grid-template-columns:2fr 1fr 2fr;gap:10px;margin-bottom:12px">' +
     '<div><label style="font-size:11px;color:var(--muted)">Name (required)</label>' +
     '<input type="text" id="nw-name" style="width:100%" placeholder="e.g. Ali Hassan"></div>' +
     '<div><label style="font-size:11px;color:var(--muted)">Type</label>' +
@@ -75,8 +76,6 @@ function buildWorkerAddRow() {
     '<option value="part_time">Part-time</option>' +
     '<option value="day_labor">Day labor</option>' +
     '</select></div>' +
-    '<div><label style="font-size:11px;color:var(--muted)">Daily rate (PKR)</label>' +
-    '<input type="number" id="nw-rate" min="0" step="50" style="width:100%" placeholder="—"></div>' +
     '<div><label style="font-size:11px;color:var(--muted)">Notes</label>' +
     '<input type="text" id="nw-notes" style="width:100%" placeholder="role, contact…"></div>' +
     '</div>' +
@@ -114,10 +113,8 @@ async function submitNewWorker() {
       worker_type: document.getElementById('nw-type').value,
       active:      true
     };
-    var rate  = document.getElementById('nw-rate').value;
     var notes = (document.getElementById('nw-notes').value || '').trim();
-    if (rate)  d.daily_rate_pkr = parseFloat(rate);
-    if (notes) d.notes          = notes;
+    if (notes) d.notes = notes;
     await sbInsert('workers', [d]);
     statusEl.textContent = 'Saved.'; statusEl.style.color = 'var(--green)';
     await loadWorkersPage();

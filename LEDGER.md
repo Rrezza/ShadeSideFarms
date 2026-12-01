@@ -7,6 +7,18 @@ Database-only for now: the `ledger` schema in Supabase project `soxbgbpuzcpvkqvd
 - The schema is **not exposed through the API**. The anonymous and signed-in roles have no access to the schema, its tables or its functions. Row-level security is on for every table with no policies (the Supabase advisor's "RLS enabled, no policy" notices for `ledger.*` are intended).
 - Entries are written by calling the functions below through the Supabase connector (which runs as the database owner). Exposing the ledger to the dashboard later needs an explicit decision: expose the schema and add owner-only policies.
 
+## Farm workers: two records, kept in step (2026-12-01)
+
+`public.workers` says who does farm work (dashboard, Farmhand app); `ledger.people` says who gets paid. Pay lives **only** in the ledger — `workers.daily_rate_pkr` was dropped (it was monthly salary ÷ 30, never used in a calculation).
+
+- Adding a farm hand in the ledger (or giving someone the `farm_hand` role) creates the linked dashboard worker (type permanent). One-off day labourers stay ledger-only.
+- Adding a worker on Setup › Workers creates the linked ledger person (farm hand, or day labourer for type "Day labor"), location farm.
+- Renaming, retiring or reactivating on either side updates the other. Dashboard-side changes reach the ledger's edit log with the note "Changed on dashboard Setup > Workers".
+- Triggers: `ledger.sync_person_to_worker` on `ledger.people`, `ledger.sync_worker_to_person` on `public.workers` (security definer — the dashboard can't see the ledger, so it runs with the owner's rights and only creates/updates the one linked person). The transaction-local flag `ledger.syncing` stops the two bouncing.
+- Reza and Ababeel are dashboard-only workers with no ledger person.
+- A linked worker can't be deleted on Setup › Workers (the ledger link blocks it, and the page says to deactivate instead).
+- **Labour costing** (the original purpose of the day rate) should be calculated inside the ledger when built, not by copying pay into `public` — the Farmhand app reads `public` without signing in.
+
 ## Core rules
 
 - **Money:** Pakistani rupees, `numeric(14,2)`. **Dates:** "today" is Karachi time (`ledger.today()`); the database clock is UTC.
@@ -70,7 +82,7 @@ Categories the functions rely on are found by `system_key` (salary, bonus, tips,
 
 ## Not done yet
 
-- Salaries for the six staff (`update_person(id, '{"monthly_salary_pkr": …}', note)`).
+- Salaries for the three house staff (`update_person(id, '{"monthly_salary_pkr": …}', note)`). Farm staff are set: Babar 40,000, Asif 40,000, Arif 12,000.
 - Go-live date and opening balances — after testing.
 - Monday 11:00 reminder (Reminders app or scheduled task) — undecided.
 - Later phases from the brief: service agreements and fixed jobs, purchase orders, credit sales, assets and usage, fuel stock, projects, per-plot/per-group cost reports, historical import, dashboard integration.

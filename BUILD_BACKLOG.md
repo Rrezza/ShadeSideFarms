@@ -152,7 +152,8 @@ Running list of confirmed pending items from the gap-by-gap review of `shadeside
 ### Ledger phase one (cash monitoring) — BUILT 2026-12-01 (database only)
 - New `ledger` schema: settings, accounts (incl. holding accounts for advances, staff loans, loans payable), categories, people, transactions, receipts, commitments + events, loan terms, salary payments, reconciliations, append-only edit log; views and entry functions. Migrations `ledger_*`. Details in `LEDGER.md`.
 - Tested end to end inside a rolled-back transaction (balances, advances, loans, salary deduction, counts with adjustment, edit log, go-live guard); live database left with only the seed data.
-- **Needs your action:** monthly salaries for the six staff; go-live date and opening balances once you're happy; delete the abandoned Supabase project `ekqqwgqgphguzlauzexk`; decide how the Monday reminder runs.
+- **Worker sync (r110):** pay moved into the ledger (`workers.daily_rate_pkr` dropped; Babar/Asif 40,000, Arif 12,000 a month); farm workers added, renamed or retired on either side are mirrored by database triggers. Labour costing for production (what the day rate was for) is still to build — calculate it in the ledger, don't copy pay into `public`.
+- **Needs your action:** monthly salaries for Rashid, Seemi and Owais; go-live date and opening balances once you're happy; delete the abandoned Supabase project `ekqqwgqgphguzlauzexk`; decide how the Monday reminder runs.
 
 ### Per-purchase pack size — DONE 2026-11-27 (r107)
 - Buy forms (medicines, health supplies, consumables, pesticides) have "Size of each <pack> this time", pre-filled with the usual size. Stock adds packs × that size; cost per unit follows; history shows "1 bottle of 50 ml" when it differed. Changing an item's usual pack size never affects past stock (the ledger is in units).
