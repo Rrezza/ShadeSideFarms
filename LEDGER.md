@@ -1,0 +1,76 @@
+# ShadeSide Ledger — Reference
+
+Database-only for now: the `ledger` schema in Supabase project `soxbgbpuzcpvkqvdufno`. No app pages yet. Built 2026-12-01 (phase one, cash monitoring) from `ledger-design-brief.md`; this file records what was built and where it differs from the brief.
+
+## Access
+
+- The schema is **not exposed through the API**. The anonymous and signed-in roles have no access to the schema, its tables or its functions. Row-level security is on for every table with no policies (the Supabase advisor's "RLS enabled, no policy" notices for `ledger.*` are intended).
+- Entries are written by calling the functions below through the Supabase connector (which runs as the database owner). Exposing the ledger to the dashboard later needs an explicit decision: expose the schema and add owner-only policies.
+
+## Core rules
+
+- **Money:** Pakistani rupees, `numeric(14,2)`. **Dates:** "today" is Karachi time (`ledger.today()`); the database clock is UTC.
+- **record_mode:** `reference` rows count in cost reports but never move balances; `live` rows move balances. Before go-live everything defaults to `reference` and `live` is refused. Once `settings.go_live_date` is set, every entry must state its mode explicitly — never inferred from the date. Live rows can't be dated before go-live, and go-live can't move past existing live rows.
+- **Every expense and income** needs an amount, a person, a purpose, a category and farm/house. Use the catch-alls "Misc shop" and "Bank" for one-off payees.
+- **Audit:** every update or delete on any ledger table writes the full old row (and new row) to `ledger.edit_log` with a required note. The log is append-only (update, delete and truncate are blocked). Functions take the note as `p_note`; direct SQL needs `set local ledger.edit_note = '…'` first.
+
+## Accounts
+
+Real money: Cash, Bank, Mobile wallet. Holding accounts (not counted as cash on hand):
+
+| Account | Goes up when | Goes down when | Balance means |
+|---|---|---|---|
+| Advances outstanding | cash handed out for an errand | receipts settled, change returned, remainder tipped | errand money not yet accounted for |
+| Staff loans | money lent (incl. salary advances) | repaid in money or deducted from salary | owed to you |
+| Loans payable | (goes negative) when you borrow | you repay | negative = what you owe |
+
+Opening balances (all six accounts, including any advances/loans already outstanding) are entered at go-live with `add_entry('opening', …)`.
+
+## How each case is recorded
+
+- **Errand advance:** `give_advance` = transfer Cash → Advances. `settle_advance` = receipts as expenses in their real category paid *from* Advances, change returned as a transfer back, remainder kept as a tip (Tips & gifts). The cost is counted only when settled. Closing requires the whole amount to be accounted for (or `p_close => false` to settle part).
+- **Loan given / salary advance:** `open_loan('owed_to_owner', …)` = transfer Cash → Staff loans. Repaid with `repay_loan`, or through `pay_salary(… p_loan_deduction_pkr)`.
+- **Loan taken:** `open_loan('owed_by_owner', …)` = transfer Loans payable → Cash. Repaid with `repay_loan`. Interest paid is an ordinary expense (Loan interest).
+- **Salary:** `pay_salary` writes one `salary_payments` row and up to three expenses: salary in money (base − deduction), salary kept against the loan (paid from Staff loans), bonus. Salary cost is always the full base; the loan shrinks by the deduction. Base defaults to the person's `monthly_salary_pkr`.
+- **Weekly count:** `record_count` saves expected vs actual. `p_adjust => true` books any difference as an `adjustment` entry (no category, linked to the count) so the next count starts clean. It returns the entries since the last count for investigation. Statuses: matched / investigating / unexplained / explained.
+- **Receipts:** `add_receipt(entry_id)` returns the file name to save the photo under, e.g. `2026-12-01_misc-shop_4500_a3f91c.jpg` (6-character code, not 4, so codes don't collide). One entry can have several receipts.
+
+## Functions
+
+| Purpose | Function |
+|---|---|
+| Find a person / category by spoken name | `find_people(text)`, `find_categories(text)` |
+| Expense, income, transfer, opening balance | `add_entry(p_type, p_amount_pkr, p_purpose, p_person_id, p_category_id, p_location, p_account_id, p_to_account_id, p_date, p_record_mode, p_notes, p_plot_id, p_animal_group_id)` |
+| Correct / delete an entry | `edit_entry(id, changes jsonb, note)`, `delete_entry(id, note)` |
+| Read an entry back | `entry_readback(id)` |
+| Advances | `give_advance(…)`, `settle_advance(id, p_spent jsonb, p_returned_pkr, p_tip_pkr, p_close, …)` |
+| Loans | `open_loan(direction, person, amount, purpose, …)`, `repay_loan(id, amount, …)` |
+| Salary | `pay_salary(person, month, p_base_pkr, p_bonus_pkr, p_loan_deduction_pkr, p_loan_commitment_id, …)` |
+| Remove a whole advance/loan or salary payment | `delete_commitment(id, note)`, `delete_salary_payment(id, note)` |
+| Count | `record_count(account, actual, p_date, p_adjust, p_status, p_explanation)` |
+| Receipt file name | `add_receipt(entry_id, p_extension, p_notes)` |
+| People | `add_person(…)` (returns look-alikes), `update_person(id, changes, note)` |
+| Categories | `add_category(name, direction, parent_id)`, `update_category(id, changes, note)` — rename, move, or retire with `{"active": false}` |
+| Accounts, settings | `update_account(id, changes, note)`, `update_settings(changes, note)` — e.g. `{"go_live_date": "2027-01-01"}` |
+| Reports | `weekly_summary(week_start)`, `balance_as_of(account, date)` |
+
+Views: `account_balances`, `open_commitments` (outstanding, age, `needs_checkin` when an advance is older than `advance_checkin_days`, default 3), `monthly_running_costs` (reference + live, with the live share shown separately).
+
+Categories the functions rely on are found by `system_key` (salary, bonus, tips, loan_interest_paid, loan_interest_received), so renaming them is safe.
+
+## Differences from the brief (decided 2026-12-01)
+
+- Advances and loans go through holding accounts rather than counting as expenses; "advances" and "loans" are not spending categories.
+- Added `adjustment` entry type for unexplained count differences, and an `explained` count status.
+- Removed the duplicate links: `transactions.receipt_id`, `transactions.commitment_id`, `previous_amount_pkr`, `edit_note` (the edit log holds the history; receipts and commitment events hold the links).
+- Later-phase link columns (`asset_id`, `project_id`, `stock_movement_id`, `commitment_id` on service agreements) are left out until those tables exist; `plot_id` and `animal_group_id` are in, linked to the dashboard.
+- Farm/house tag is required on expenses and income, optional on transfers.
+- Deletes are allowed (with a note); the full row stays in the edit log.
+- Starting categories exclude "farm operations" and "house" (covered by the farm/house tag).
+
+## Not done yet
+
+- Salaries for the six staff (`update_person(id, '{"monthly_salary_pkr": …}', note)`).
+- Go-live date and opening balances — after testing.
+- Monday 11:00 reminder (Reminders app or scheduled task) — undecided.
+- Later phases from the brief: service agreements and fixed jobs, purchase orders, credit sales, assets and usage, fuel stock, projects, per-plot/per-group cost reports, historical import, dashboard integration.

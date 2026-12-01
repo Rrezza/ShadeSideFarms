@@ -97,6 +97,9 @@ Dashboard landing page. Read-only cards per active plot and per active animal gr
 
 ## Finance Module
 
+### Ledger (database only — `ledger` schema)
+The farm + house cash ledger lives in its own Supabase schema, `ledger`, not exposed to the API and with no JS module yet. Entries are made by calling its SQL functions (`add_entry`, `give_advance`, `pay_salary`, `record_count`, …) through the Supabase connector. See `LEDGER.md` for tables, functions, rules and decisions. `finance_expenses.js` / `farm_expenses` (empty) are the older, unwired expense page; the agreed direction is to absorb them into the ledger.
+
 ### `finance_expenses.js`
 Farm expenses log with category filtering (feed, vet, labor, fuel, infrastructure, capex, other). Date range filters and badge labels per category. Key globals: `feExpenses`, `feEditId`, `feFilterCat`, `feFilterFrom`, `feFilterTo`, `FE_CATS`. Key functions: `loadFarmExpensesPage()`, `feCatLabel()`, `feCatBadge()`. Reads: `farm_expenses`, `workers`.
 
