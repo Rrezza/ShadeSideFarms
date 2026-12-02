@@ -22,7 +22,7 @@ Database-only for now: the `ledger` schema in Supabase project `soxbgbpuzcpvkqvd
 ## Core rules
 
 - **Money:** Pakistani rupees, `numeric(14,2)`. **Dates:** "today" is Karachi time (`ledger.today()`); the database clock is UTC.
-- **record_mode:** `reference` rows count in cost reports but never move balances; `live` rows move balances. Before go-live everything defaults to `reference` and `live` is refused. Once `settings.go_live_date` is set, every entry must state its mode explicitly — never inferred from the date. Live rows can't be dated before go-live, and go-live can't move past existing live rows.
+- **record_mode:** `reference` rows count in cost reports but never move balances; `live` rows move balances. The test for each entry (decided 2026-12-02): *did this money come out of, or go into, Cash, Bank or the wallet on or after go-live?* Yes → live, even when entered late. No → reference: anything before go-live (the opening count already reflects it) or money that never touched those accounts. Backfilled or imported entries are checked for a duplicate (same person, same amount, within 3 days) before saving. Before go-live everything defaults to `reference` and `live` is refused. Once `settings.go_live_date` is set, every entry must state its mode explicitly — never inferred from the date. Live rows can't be dated before go-live, and go-live can't move past existing live rows.
 - **Every expense and income** needs an amount, a person, a purpose, a category and farm/house. Use the catch-alls "Misc shop" and "Bank" for one-off payees.
 - **Audit:** every update or delete on any ledger table writes the full old row (and new row) to `ledger.edit_log` with a required note. The log is append-only (update, delete and truncate are blocked). Functions take the note as `p_note`; direct SQL needs `set local ledger.edit_note = '…'` first.
 
@@ -36,7 +36,7 @@ Real money: Cash, Bank, Mobile wallet. Holding accounts (not counted as cash on 
 | Staff loans | money lent (incl. salary advances) | repaid in money or deducted from salary | owed to you |
 | Loans payable | (goes negative) when you borrow | you repay | negative = what you owe |
 
-Opening balances (all six accounts, including any advances/loans already outstanding) are entered at go-live with `add_entry('opening', …)`.
+**Going live:** `go_live(p_date, p_cash_pkr, p_bank_pkr, p_wallet_pkr)` sets the go-live date and enters every opening balance in one call. Advances outstanding and Staff loans open at the total still outstanding on advances and loans entered before go-live (those save as reference automatically), so their later settlement or repayment is simply entered live. It refuses if a loan owed by the owner is open (Loans payable can't take a negative opening yet — none exist). Decided 2026-12-02: go live on the first day of testing, since test entries are real.
 
 ## How each case is recorded
 
@@ -44,7 +44,7 @@ Opening balances (all six accounts, including any advances/loans already outstan
 - **Loan given / salary advance:** `open_loan('owed_to_owner', …)` = transfer Cash → Staff loans. Repaid with `repay_loan`, or through `pay_salary(… p_loan_deduction_pkr)`.
 - **Loan taken:** `open_loan('owed_by_owner', …)` = transfer Loans payable → Cash. Repaid with `repay_loan`. Interest paid is an ordinary expense (Loan interest).
 - **Salary:** `pay_salary` writes one `salary_payments` row and up to three expenses: salary in money (base − deduction), salary kept against the loan (paid from Staff loans), bonus. Salary cost is always the full base; the loan shrinks by the deduction. Base defaults to the person's `monthly_salary_pkr`.
-- **Weekly count:** `record_count` saves expected vs actual. `p_adjust => true` books any difference as an `adjustment` entry (no category, linked to the count) so the next count starts clean. It returns the entries since the last count for investigation. Statuses: matched / investigating / unexplained / explained.
+- **Weekly count:** `record_count` saves expected vs actual. A difference is saved as "investigating"; recount after fixing what's found. `p_adjust => true` books what's left as an `adjustment` entry (no category, linked to the count) so the next count starts clean. It returns the entries since the last count that wasn't under investigation (by date, plus anything saved after it). Statuses: matched / investigating / unexplained / explained.
 - **Receipts:** `add_receipt(entry_id)` returns the file name to save the photo under, e.g. `2026-12-01_misc-shop_4500_a3f91c.jpg` (6-character code, not 4, so codes don't collide). One entry can have several receipts.
 
 ## Functions
@@ -65,6 +65,9 @@ Opening balances (all six accounts, including any advances/loans already outstan
 | Categories | `add_category(name, direction, parent_id)`, `update_category(id, changes, note)` — rename, move, or retire with `{"active": false}` |
 | Accounts, settings | `update_account(id, changes, note)`, `update_settings(changes, note)` — e.g. `{"go_live_date": "2027-01-01"}` |
 | Reports | `weekly_summary(week_start)`, `balance_as_of(account, date)` |
+| Start balance tracking (once) | `go_live(date, cash, bank, wallet)` |
+
+Phone entry: `LEDGER_PHONE_INSTRUCTIONS.md` holds the instructions for the Claude Project used on the phone (entry rules, read-back, live vs reference, every call with an example).
 
 Views: `account_balances`, `open_commitments` (outstanding, age, `needs_checkin` when an advance is older than `advance_checkin_days`, default 3), `monthly_running_costs` (reference + live, with the live share shown separately).
 
@@ -79,10 +82,12 @@ Categories the functions rely on are found by `system_key` (salary, bonus, tips,
 - Farm/house tag is required on expenses and income, optional on transfers.
 - Deletes are allowed (with a note); the full row stays in the edit log.
 - Starting categories exclude "farm operations" and "house" (covered by the farm/house tag).
+- The brief said a backfilled entry dated after go-live must not count as live. Refined: what matters is whether the money moved through a tracked account after go-live, not whether it's "backfill". A late-entered payment from cash after go-live is live (or the count shows a gap); a duplicate of something already entered isn't saved at all.
 
 ## Not done yet
 
 - Salaries for the three house staff (`update_person(id, '{"monthly_salary_pkr": …}', note)`). Farm staff are set: Babar 40,000, Asif 40,000, Arif 12,000.
-- Go-live date and opening balances — after testing.
+- Set up the "ShadeSide Ledger" Claude Project from `LEDGER_PHONE_INSTRUCTIONS.md`; check the Supabase connector works on the phone.
+- Go live on the first day of testing: enter any advances or loans already out, count cash/bank/wallet, call `go_live`.
 - Monday 11:00 reminder (Reminders app or scheduled task) — undecided.
 - Later phases from the brief: service agreements and fixed jobs, purchase orders, credit sales, assets and usage, fuel stock, projects, per-plot/per-group cost reports, historical import, dashboard integration.
