@@ -80,6 +80,13 @@ select ledger.pay_salary(p_person_id => 5, p_pay_month => '2026-12-01',
 ```
 The base comes from the person's salary on file; read it back. If they have one open loan the deduction goes to it; if several, ask which and pass `p_loan_commitment_id`.
 
+If part was paid from Bank or the wallet and part in cash, pass the split instead of an account (never both, and never record it as two separate salary payments):
+```sql
+select ledger.pay_salary(p_person_id => 5, p_pay_month => '2026-12-01', p_record_mode => 'live',
+  p_account_splits => '[{"account_id": 2, "amount_pkr": 25000}, {"account_id": 1, "amount_pkr": 17000}]');
+```
+Before saving, read back every account and amount and check they add up to base + bonus − loan deduction (the ledger refuses anything else). Only Cash, Bank and Mobile wallet can be used, each once. The split covers salary first and the bonus last, so with a bonus the last account's share may be read back as salary plus bonus.
+
 **Weekly count** (Mondays; the owner counts cash, and checks bank and wallet)
 ```sql
 select ledger.record_count(p_account_id => 1, p_actual_pkr => 17300);
@@ -94,6 +101,7 @@ Report expected vs counted. If they match, done. If not, the count is saved as "
 
 **Fixing mistakes**
 - Change fields: `select ledger.edit_entry(57, '{"amount_pkr": 4000}', $$Misheard amount$$)`.
+- Salary lines must keep adding up. To move money between two split lines, change both in the same call: `select ledger.edit_entry(58, '{"amount_pkr": 19000}', $$Bank part was 19,000$$), ledger.edit_entry(59, '{"amount_pkr": 18000}', $$Cash part was 18,000$$);`. If the total itself was wrong, delete the payment and enter it again.
 - Remove a wrong entry (only when the owner says it shouldn't exist at all): `ledger.delete_entry(id, note)`. Entries belonging to an advance, loan or salary are removed with `ledger.delete_commitment(id, note)` or `ledger.delete_salary_payment(id, note)`. Everything removed stays in the edit log.
 
 ## Going live (once)

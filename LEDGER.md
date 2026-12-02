@@ -44,6 +44,7 @@ Real money: Cash, Bank, Mobile wallet. Holding accounts (not counted as cash on 
 - **Loan given / salary advance:** `open_loan('owed_to_owner', …)` = transfer Cash → Staff loans. Repaid with `repay_loan`, or through `pay_salary(… p_loan_deduction_pkr)`.
 - **Loan taken:** `open_loan('owed_by_owner', …)` = transfer Loans payable → Cash. Repaid with `repay_loan`. Interest paid is an ordinary expense (Loan interest).
 - **Salary:** `pay_salary` writes one `salary_payments` row and up to three expenses: salary in money (base − deduction), salary kept against the loan (paid from Staff loans), bonus. Salary cost is always the full base; the loan shrinks by the deduction. Base defaults to the person's `monthly_salary_pkr`.
+- **Salary paid from more than one account** (added 2026-12-02): `pay_salary(…, p_account_splits => '[{"account_id": 2, "amount_pkr": 25000}, {"account_id": 1, "amount_pkr": 17000}]')`. Instead of `p_account_id`, never with it. Cash, Bank or wallet only, each once, each above zero, adding up exactly to base − deduction + bonus. The splits are applied in order to the money paid: salary lines filled first, the bonus last (so a split account can carry one salary line and one bonus line). Still one `salary_payments` row; the loan part still comes from Staff loans. `entry_readback` of any line lists every line of its payment (`salary_payment_lines`). Edits that leave a payment's lines not adding up are refused at the end of the call, so two lines can be changed together in one call.
 - **Weekly count:** `record_count` saves expected vs actual. A difference is saved as "investigating"; recount after fixing what's found. `p_adjust => true` books what's left as an `adjustment` entry (no category, linked to the count) so the next count starts clean. It returns the entries since the last count that wasn't under investigation (by date, plus anything saved after it). Statuses: matched / investigating / unexplained / explained.
 - **Receipts:** `add_receipt(entry_id)` returns the file name to save the photo under, e.g. `2026-12-01_misc-shop_4500_a3f91c.jpg` (6-character code, not 4, so codes don't collide). One entry can have several receipts.
 
@@ -57,7 +58,7 @@ Real money: Cash, Bank, Mobile wallet. Holding accounts (not counted as cash on 
 | Read an entry back | `entry_readback(id)` |
 | Advances | `give_advance(…)`, `settle_advance(id, p_spent jsonb, p_returned_pkr, p_tip_pkr, p_close, …)` |
 | Loans | `open_loan(direction, person, amount, purpose, …)`, `repay_loan(id, amount, …)` |
-| Salary | `pay_salary(person, month, p_base_pkr, p_bonus_pkr, p_loan_deduction_pkr, p_loan_commitment_id, …)` |
+| Salary | `pay_salary(person, month, p_base_pkr, p_bonus_pkr, p_loan_deduction_pkr, p_loan_commitment_id, p_account_id, …, p_account_splits)` — splits added 2026-12-02 |
 | Remove a whole advance/loan or salary payment | `delete_commitment(id, note)`, `delete_salary_payment(id, note)` |
 | Count | `record_count(account, actual, p_date, p_adjust, p_status, p_explanation)` |
 | Receipt file name | `add_receipt(entry_id, p_extension, p_notes)` |
