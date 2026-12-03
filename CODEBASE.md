@@ -95,6 +95,11 @@ Dashboard landing page. Read-only cards per active plot and per active animal gr
 
 ---
 
+## Farm Advisor
+`FARM_ADVISOR_INSTRUCTIONS.md` holds the setup steps and project instructions for the claude.ai "Farm Advisor" project, which reads the `public` schema through a read-only Supabase connector. Update its table guide when tables it names change.
+
+---
+
 ## Finance Module
 
 ### Ledger (database only — `ledger` schema)
