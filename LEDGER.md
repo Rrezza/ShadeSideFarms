@@ -41,9 +41,12 @@ Real money: Cash, Bank, Mobile wallet. Holding accounts (not counted as cash on 
 ## How each case is recorded
 
 - **Errand advance:** `give_advance` = transfer Cash → Advances. `settle_advance` = receipts as expenses in their real category paid *from* Advances, change returned as a transfer back, remainder kept as a tip (Tips & gifts). The cost is counted only when settled. Closing requires the whole amount to be accounted for (or `p_close => false` to settle part).
-- **Loan given / salary advance:** `open_loan('owed_to_owner', …)` = transfer Cash → Staff loans. Repaid with `repay_loan`, or through `pay_salary(… p_loan_deduction_pkr)`.
+- **Correcting an advance or loan entry** (fixed 2026-12-04): `edit_entry` on any of its entries moves the debt with it — amount, date (a handover date also moves the opened and due dates), cash / bank / wallet account, and the person while the handover is its only entry. Repaying more than was given is refused; the debt settles or reopens to match. The type and bookkeeping-account side can't be changed.
+- **Salary advance** (added 2026-12-04): `give_salary_advance` = transfer Cash → Staff loans. A subtype of loan (`loan_terms.loan_type = 'salary_advance'`), so repayment, balances and go-live are the same. Expected out of the salary of the month it was given, or the next month with no salary recorded; suggested in full, a smaller amount may be taken and the rest rolls on.
+- **Loan given:** `open_loan('owed_to_owner', …)` = transfer Cash → Staff loans. Optional usual deduction per salary (`p_installment_pkr`, changed with `update_loan_terms`); original borrowed amount goes in `p_notes`. Repaid with `repay_loan` or through salary.
 - **Loan taken:** `open_loan('owed_by_owner', …)` = transfer Loans payable → Cash. Repaid with `repay_loan`. Interest paid is an ordinary expense (Loan interest).
-- **Salary:** `pay_salary` writes one `salary_payments` row and up to three expenses: salary in money (base − deduction), salary kept against the loan (paid from Staff loans), bonus. Salary cost is always the full base; the loan shrinks by the deduction. Base defaults to the person's `monthly_salary_pkr`.
+- **Salary:** `pay_salary` writes one `salary_payments` row, the money lines, one kept-back line per debt repaid, and any bonus. Salary cost is the full base. Base defaults to the person's `monthly_salary_pkr`. Salary for month M is paid in the first week of M+1.
+- **Several deductions** (added 2026-12-04): `p_deductions => '[{"commitment_id": 10, "amount_pkr": 10000}, …]'`, any open advance or loan owed by that person. Total at most base + bonus; anything above the base is booked as bonus cost. `loan_deduction_pkr` is the total kept back. Errand cash is kept from the Advances account, loans and salary advances from Staff loans. The old `p_loan_deduction_pkr` / `p_loan_commitment_id` still work; passing both styles is refused. `salary_preview` shows the suggestion first. `delete_salary_payment` restores every debt; editing a kept-back line with `edit_entry` moves the repayment with it (totals must still add up).
 - **Salary paid from more than one account** (added 2026-12-02): `pay_salary(…, p_account_splits => '[{"account_id": 2, "amount_pkr": 25000}, {"account_id": 1, "amount_pkr": 17000}]')`. Instead of `p_account_id`, never with it. Cash, Bank or wallet only, each once, each above zero, adding up exactly to base − deduction + bonus. The splits are applied in order to the money paid: salary lines filled first, the bonus last (so a split account can carry one salary line and one bonus line). Still one `salary_payments` row; the loan part still comes from Staff loans. `entry_readback` of any line lists every line of its payment (`salary_payment_lines`). Edits that leave a payment's lines not adding up are refused at the end of the call, so two lines can be changed together in one call.
 - **Weekly count:** `record_count` saves expected vs actual. A difference is saved as "investigating"; recount after fixing what's found. `p_adjust => true` books what's left as an `adjustment` entry (no category, linked to the count) so the next count starts clean. It returns the entries since the last count that wasn't under investigation (by date, plus anything saved after it). Statuses: matched / investigating / unexplained / explained.
 - **Receipts:** `add_receipt(entry_id)` returns the file name to save the photo under, e.g. `2026-12-01_misc-shop_4500_a3f91c.jpg` (6-character code, not 4, so codes don't collide). One entry can have several receipts.
@@ -56,9 +59,11 @@ Real money: Cash, Bank, Mobile wallet. Holding accounts (not counted as cash on 
 | Expense, income, transfer, opening balance | `add_entry(p_type, p_amount_pkr, p_purpose, p_person_id, p_category_id, p_location, p_account_id, p_to_account_id, p_date, p_record_mode, p_notes, p_plot_id, p_animal_group_id)` |
 | Correct / delete an entry | `edit_entry(id, changes jsonb, note)`, `delete_entry(id, note)` |
 | Read an entry back | `entry_readback(id)` |
-| Advances | `give_advance(…)`, `settle_advance(id, p_spent jsonb, p_returned_pkr, p_tip_pkr, p_close, …)` |
-| Loans | `open_loan(direction, person, amount, purpose, …)`, `repay_loan(id, amount, …)` |
-| Salary | `pay_salary(person, month, p_base_pkr, p_bonus_pkr, p_loan_deduction_pkr, p_loan_commitment_id, p_account_id, …, p_account_splits)` — splits added 2026-12-02 |
+| Advances | `give_advance(… p_due_date)`, `settle_advance(id, p_spent jsonb, p_returned_pkr, p_tip_pkr, p_close, …)` |
+| Loans | `open_loan(direction, person, amount, purpose, …)`, `repay_loan(id, amount, …)`, `update_loan_terms(id, changes, note)` |
+| Salary advance | `give_salary_advance(person, amount, purpose, date, record_mode, …)` |
+| Salary | `salary_preview(person, month, bonus, base)`, `pay_salary(person, month, p_base_pkr, p_bonus_pkr, …, p_account_splits, p_deductions)`, `salary_due(month)`, `set_salary_month(id, month, note)` |
+| Reminders | `alerts()` |
 | Remove a whole advance/loan or salary payment | `delete_commitment(id, note)`, `delete_salary_payment(id, note)` |
 | Count | `record_count(account, actual, p_date, p_adjust, p_status, p_explanation)` |
 | Receipt file name | `add_receipt(entry_id, p_extension, p_notes)` |
@@ -70,9 +75,24 @@ Real money: Cash, Bank, Mobile wallet. Holding accounts (not counted as cash on 
 
 Phone entry: `LEDGER_PHONE_INSTRUCTIONS.md` holds the instructions for the Claude Project used on the phone (entry rules, read-back, live vs reference, every call with an example).
 
-Views: `account_balances`, `open_commitments` (outstanding, age, `needs_checkin` when an advance is older than `advance_checkin_days`, default 3), `monthly_running_costs` (reference + live, with the live share shown separately).
+Views: `account_balances`, `open_commitments` (most overdue first: `subtype` errand_advance / salary_advance / loan, original and outstanding amounts, instalment, `due_date`, `expected_recovery_month`, `days_open`, `days_overdue`, `needs_checkin` once an errand advance is past its due date — default `advance_checkin_days` = 3 after it was given), `monthly_running_costs` (reference + live, with the live share shown separately).
 
 Categories the functions rely on are found by `system_key` (salary, bonus, tips, loan_interest_paid, loan_interest_received), so renaming them is safe.
+
+## Reminders (2026-12-04)
+
+All rules are in `ledger.alerts()`; the routines only relay it. Errand cash past its due date (urgent at `alert_urgent_days` = 7 days overdue or `alert_urgent_amount_pkr` = 20,000); salary advance not recovered by day `salary_due_day` = 7 of the month after its expected salary month; any salary not recorded by that day, from `salary_tracking_from` = November 2026 (`people.salary_start_month` for later joiners). Change thresholds with `update_settings`.
+
+Two claude.ai routines with phone push (https://claude.ai/code/routines): **Daily ledger alerts**, 9:07 Karachi, silent when nothing is due; **Monday cash count and open items**, about 11:00, always sends (so a broken daily check is noticed) and asks for a cash count once live. Their Supabase connector can write; only their instructions keep them read-only.
+
+## Decisions (2026-12-04)
+
+- Salary advance is a loan subtype, not a new commitment kind.
+- Loans have an optional usual deduction; none means decide each month.
+- Errand cash is never suggested as a salary deduction; deducted only when named.
+- The four salaries saved as December 2026 (and Babar's) are November's.
+- Alerts come from claude.ai routines, not a database push service (would need a third-party app receiving names and amounts).
+- Dashboard board not built; exposing the schema still needs an explicit decision.
 
 ## Differences from the brief (decided 2026-12-01)
 
@@ -87,8 +107,9 @@ Categories the functions rely on are found by `system_key` (salary, bonus, tips,
 
 ## Not done yet
 
-- Salaries for the three house staff (`update_person(id, '{"monthly_salary_pkr": …}', note)`). Farm staff are set: Babar 40,000, Asif 40,000, Arif 12,000.
+- Salaries on file: Babar 40,000, Asif 40,000, Arif 10,000, Rashid 38,000, Seemi 42,000, Owais 30,000.
+- Re-paste `LEDGER_PHONE_INSTRUCTIONS.md` into the phone Claude Project after changes.
+- Open items board in the dashboard (needs the schema exposure decision).
 - Set up the "ShadeSide Ledger" Claude Project from `LEDGER_PHONE_INSTRUCTIONS.md`; check the Supabase connector works on the phone.
 - Go live on the first day of testing: enter any advances or loans already out, count cash/bank/wallet, call `go_live`.
-- Monday 11:00 reminder (Reminders app or scheduled task) — undecided.
 - Later phases from the brief: service agreements and fixed jobs, purchase orders, credit sales, assets and usage, fuel stock, projects, per-plot/per-group cost reports, historical import, dashboard integration.
